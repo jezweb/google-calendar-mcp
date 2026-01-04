@@ -21,7 +21,10 @@
 
 import type { AuthRequest, OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { Hono } from 'hono';
+import { eq, and } from 'drizzle-orm';
 import { createAuth } from '../lib/auth';
+import { createDatabase } from '../lib/db';
+import { account } from '../lib/db/schema';
 import type { Env, Props } from '../types';
 import {
   addApprovedClient,
@@ -285,9 +288,11 @@ app.get('/mcp-auth-complete', async (c) => {
 
 /**
  * Complete MCP authorization using better-auth session
+ *
+ * Uses better-auth's getAccessToken API which auto-refreshes expired tokens
  */
 async function completeMcpAuth(
-  c: { env: Env & { OAUTH_PROVIDER: OAuthHelpers }; req: { url: string } },
+  c: { env: Env & { OAUTH_PROVIDER: OAuthHelpers }; req: { url: string; raw: { headers: Headers } } },
   oauthReqInfo: AuthRequest,
   session: { user: { id: string; email: string; name: string | null; image: string | null } }
 ) {
@@ -295,16 +300,63 @@ async function completeMcpAuth(
 
   console.log(`MCP Auth: Completing authorization for ${user.email}`);
 
+  let accessToken = '';
+  let refreshToken: string | undefined;
+  let tokenExpiresAt: number | undefined;
+
+  // Use better-auth's getAccessToken which auto-refreshes expired tokens
+  const auth = createAuth(c.env);
+  try {
+    const tokenResult = await auth.api.getAccessToken({
+      body: {
+        providerId: 'google',
+      },
+      headers: c.req.raw.headers,
+    });
+
+    if (tokenResult?.accessToken) {
+      accessToken = tokenResult.accessToken;
+      // better-auth may return refresh token and expiry
+      refreshToken = (tokenResult as { refreshToken?: string }).refreshToken;
+      tokenExpiresAt = (tokenResult as { accessTokenExpiresAt?: Date }).accessTokenExpiresAt?.getTime();
+
+      console.log(`MCP Auth: Got access token for ${user.email} via better-auth API`);
+    } else {
+      console.log(`MCP Auth: No access token returned for ${user.email}`);
+    }
+  } catch (error) {
+    console.error(`MCP Auth: getAccessToken failed for ${user.email}:`, error);
+
+    // Fallback: query account table directly
+    const db = createDatabase(c.env.DB!);
+    const googleAccount = await db.query.account.findFirst({
+      where: and(eq(account.userId, user.id), eq(account.providerId, 'google')),
+    });
+
+    if (googleAccount?.accessToken) {
+      accessToken = googleAccount.accessToken;
+      refreshToken = googleAccount.refreshToken || undefined;
+      // Convert seconds to milliseconds if needed
+      const expiresAt = googleAccount.accessTokenExpiresAt?.getTime();
+      tokenExpiresAt = expiresAt && expiresAt < 10000000000 ? expiresAt * 1000 : expiresAt;
+
+      console.log(`MCP Auth: Fallback - got token from account table for ${user.email}`);
+    }
+  }
+
+  console.log(
+    `MCP Auth: Google account for ${user.email}, token ${accessToken ? 'present' : 'missing'}`
+  );
+
   // Complete authorization and return token to MCP client
   const { redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({
     metadata: {
       label: user.name || user.email,
     },
     props: {
-      // No identity provider access token - using better-auth session
-      accessToken: '',
-      refreshToken: undefined,
-      tokenExpiresAt: undefined,
+      accessToken,
+      refreshToken,
+      tokenExpiresAt,
       email: user.email,
       id: user.id,
       name: user.name || user.email,

@@ -165,6 +165,7 @@ app.get('/admin/callback', async (c) => {
  * Shows approval dialog or redirects to Google if already approved
  */
 app.get('/authorize', async (c) => {
+
   let oauthReqInfo;
   try {
     oauthReqInfo = await c.env.OAUTH_PROVIDER.parseAuthRequest(c.req.raw);
@@ -207,6 +208,7 @@ app.get('/authorize', async (c) => {
  * POST /authorize - Handle approval form submission
  */
 app.post('/authorize', async (c) => {
+
   try {
     const formData = await c.req.raw.formData();
 
@@ -266,16 +268,18 @@ function redirectToGoogle(
   googleClientId: string,
   headers: Record<string, string> = {}
 ) {
+  const googleAuthUrl = getUpstreamAuthorizeUrl({
+    client_id: googleClientId,
+    redirect_uri: new URL('/callback', request.url).href,
+    scope: GOOGLE_SCOPES,
+    state: stateToken,
+    upstream_url: 'https://accounts.google.com/o/oauth2/v2/auth',
+  });
+
   return new Response(null, {
     headers: {
       ...headers,
-      location: getUpstreamAuthorizeUrl({
-        client_id: googleClientId,
-        redirect_uri: new URL('/callback', request.url).href,
-        scope: GOOGLE_SCOPES,
-        state: stateToken,
-        upstream_url: 'https://accounts.google.com/o/oauth2/v2/auth',
-      }),
+      location: googleAuthUrl,
     },
     status: 302,
   });
@@ -359,5 +363,54 @@ app.get('/callback', async (c) => {
     headers,
   });
 });
+
+/**
+ * Refresh Google access token using refresh token
+ *
+ * Used by better-auth flow to refresh expired tokens
+ */
+export async function refreshAccessToken({
+  client_id,
+  client_secret,
+  refresh_token,
+}: {
+  client_id: string;
+  client_secret: string;
+  refresh_token: string;
+}): Promise<{ accessToken: string; expiresAt: number; refreshToken?: string } | null> {
+  try {
+    const resp = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id,
+        client_secret,
+        refresh_token,
+        grant_type: 'refresh_token',
+      }).toString(),
+    });
+
+    if (!resp.ok) {
+      console.error('Token refresh failed:', resp.status, await resp.text());
+      return null;
+    }
+
+    const body = (await resp.json()) as {
+      access_token: string;
+      expires_in: number;
+      refresh_token?: string;
+    };
+
+    return {
+      accessToken: body.access_token,
+      expiresAt: Date.now() + body.expires_in * 1000,
+      // Google may return a new refresh token (rare, but handle it)
+      refreshToken: body.refresh_token || refresh_token,
+    };
+  } catch (error) {
+    console.error('Token refresh error:', error);
+    return null;
+  }
+}
 
 export { app as GoogleHandler };

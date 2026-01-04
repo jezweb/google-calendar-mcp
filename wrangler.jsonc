@@ -63,10 +63,10 @@
     // better-auth base URL (used for OAuth callbacks)
     "BETTER_AUTH_URL": "https://google-calendar.mcp.jezweb.ai",
 
-    // Identity provider: "better-auth" (recommended), "google", "microsoft", or "github"
-    // "better-auth" uses all configured social providers via better-auth
-    // Legacy options use DIY OAuth handlers for single provider
-    "IDENTITY_PROVIDER": "better-auth",
+    // Identity provider: "google" (DIY OAuth handler)
+    // better-auth had issues updating tokens on re-auth, DIY handler is more reliable
+    // for API access (calendar scope) vs just identity
+    "IDENTITY_PROVIDER": "google",
     "ENABLE_CONVERSATION_MEMORY": "true",
     "CONVERSATION_TTL_HOURS": "168",
     "MAX_CONTEXT_MESSAGES": "50",

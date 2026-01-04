@@ -76,7 +76,16 @@ export function createAuth(env: Env) {
       google: {
         clientId: env.GOOGLE_CLIENT_ID,
         clientSecret: env.GOOGLE_CLIENT_SECRET,
-        scope: ['openid', 'email', 'profile'],
+        // Include calendar scope for API access (not just identity)
+        scope: [
+          'openid',
+          'email',
+          'profile',
+          'https://www.googleapis.com/auth/calendar',
+        ],
+        // Request refresh token for long-lived sessions
+        accessType: 'offline',
+        prompt: 'consent',
       },
       microsoft: {
         clientId: env.MICROSOFT_CLIENT_ID || '',
