@@ -1,0 +1,32 @@
+{
+  "name": "google-calendar-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "wrangler dev",
+    "build": "wrangler deploy --dry-run --outdir=dist",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^0.0.7",
+    "@jezweb/mcp-integrations": "file:../../mcp-integrations",
+    "@jezweb/mcp-ui": "file:../../mcp-ui",
+    "@modelcontextprotocol/sdk": "^1.11.0",
+    "agents": "^0.0.95",
+    "better-auth": "^1.4.10",
+    "drizzle-orm": "^0.45.1",
+    "hono": "^4.6.20",
+    "zod": "^3.24.1",
+    "zod-to-json-schema": "^3.25.1"
+  },
+  "devDependencies": {
+    "@better-auth/cli": "^1.4.10",
+    "@cloudflare/workers-types": "^4.20250109.0",
+    "drizzle-kit": "^0.31.8",
+    "typescript": "^5.7.3",
+    "wrangler": "^4.15.0"
+  }
+}

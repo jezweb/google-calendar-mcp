@@ -1,0 +1,116 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "google-calendar-mcp",
+  "account_id": "0460574641fdbb98159c98ebf593e2bd",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-01-13",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+
+  // Durable Object for MCP sessions
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MCP_OBJECT",
+        "class_name": "MyMCP"
+      }
+    ]
+  },
+
+  // KV for OAuth state management
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "51b450aa5c5146cd9d6b6a6be5a5ad07"
+    }
+  ],
+
+  // Migrations for Durable Object (required for new_sqlite_classes)
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["MyMCP"]
+    }
+  ],
+
+  // Workers AI binding (for admin AI chat)
+  // Also enables AI Gateway access for external providers (BYOK)
+  "ai": {
+    "binding": "AI"
+  },
+
+  // D1 for conversation memory (optional feature)
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "google-calendar-db",
+      "database_id": "9ff0e773-9c00-439b-bee2-eef891194db6"
+    }
+  ],
+
+  // Custom domain
+  "routes": [
+    { "pattern": "google-calendar.mcp.jezweb.ai", "custom_domain": true }
+  ],
+
+  // Configuration variables (can override via dashboard or wrangler vars set)
+  "vars": {
+    // Server display info (used by @jezweb/mcp-ui homepage)
+    "SERVER_DISPLAY_NAME": "Google Calendar MCP Server",
+    "SERVER_DESCRIPTION": "Connect Claude to Google Calendar for scheduling and event management.",
+    "SERVER_TAGLINE": "AI-Powered Calendar Management",
+
+    // better-auth base URL (used for OAuth callbacks)
+    "BETTER_AUTH_URL": "https://google-calendar.mcp.jezweb.ai",
+
+    // Identity provider: "better-auth" (recommended), "google", "microsoft", or "github"
+    // "better-auth" uses all configured social providers via better-auth
+    // Legacy options use DIY OAuth handlers for single provider
+    "IDENTITY_PROVIDER": "better-auth",
+    "ENABLE_CONVERSATION_MEMORY": "true",
+    "CONVERSATION_TTL_HOURS": "168",
+    "MAX_CONTEXT_MESSAGES": "50",
+    "ENABLE_INTERNAL_AGENT": "true",
+    "INTERNAL_AGENT_MODEL": "@cf/qwen/qwen2.5-coder-32b-instruct",
+    "ENABLE_ADMIN_CHAT": "false",
+
+    // Lead generation chat on homepage
+    "ENABLE_LEAD_CHAT": "true"
+  }
+
+  // Secrets (set via `wrangler secret put`):
+  //
+  // better-auth (required):
+  // - BETTER_AUTH_SECRET (generate with: openssl rand -base64 32)
+  //
+  // Social providers (configure any/all for better-auth):
+  // - GOOGLE_CLIENT_ID
+  // - GOOGLE_CLIENT_SECRET
+  // - MICROSOFT_CLIENT_ID
+  // - MICROSOFT_CLIENT_SECRET
+  // - MICROSOFT_TENANT_ID (optional: "common", "organizations", "consumers", or tenant ID)
+  // - GITHUB_CLIENT_ID
+  // - GITHUB_CLIENT_SECRET
+  //
+  // Legacy DIY OAuth (still used for MCP client auth):
+  // - COOKIE_ENCRYPTION_KEY (generate with: openssl rand -hex 32)
+  //
+  // Optional:
+  // - AUTH_TOKEN (legacy single Bearer token for programmatic access)
+  // - ADMIN_EMAILS (comma-separated admin emails for /admin)
+  //
+  // AI Chat - BYOK (recommended):
+  // Configure provider keys in AI Gateway dashboard:
+  // AI > AI Gateway > [gateway] > Provider Keys > Add
+  // Gateway automatically injects keys - no secrets needed!
+  //
+  // AI Chat - Alternative (env var overrides):
+  // - OPENAI_API_KEY (for OpenAI GPT models)
+  // - ANTHROPIC_API_KEY (for Claude models)
+  // - GOOGLE_AI_API_KEY (for Gemini models)
+  // - GROQ_API_KEY (for Groq fast inference)
+  //
+  // AI Gateway config:
+  // - AI_GATEWAY_ID (optional, default: "default")
+  // - CF_AIG_TOKEN (required if Authenticated Gateway is enabled)
+}
