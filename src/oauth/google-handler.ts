@@ -44,6 +44,9 @@ const app = new Hono<{ Bindings: Env & { OAUTH_PROVIDER: OAuthHelpers } }>();
 app.get('/', (c) => {
   const tools = getToolsMetadata();
 
+  // Get server URL from request for connection details
+  const serverUrl = new URL(c.req.url).origin;
+
   return c.html(
     renderHomepage({
       name: c.env.SERVER_DISPLAY_NAME || 'Google Calendar MCP Server',
@@ -57,6 +60,10 @@ app.get('/', (c) => {
         description: t.description,
         category: t.metadata?.category,
       })),
+      connection: {
+        serverUrl,
+        serverName: 'google-calendar',
+      },
     })
   );
 });
