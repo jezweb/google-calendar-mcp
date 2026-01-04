@@ -19,6 +19,7 @@ import { timingSafeEqual } from './lib/crypto';
 import { createAuth } from './lib/auth';
 import { getLoginPage } from './pages/login';
 import { getConsentPage } from './pages/consent';
+import { createTokenManager, TokenNotFoundError, TokenExpiredError } from './lib/token-manager';
 
 // Import modular tools, resources, prompts
 import { registerAllTools, getToolsMetadata as getToolsMeta, type ToolContext } from './tools';
@@ -296,14 +297,57 @@ export class MyMCP extends McpAgent<Env, Record<string, never>, Props> {
 
   /**
    * Ensure we have a valid access token, refreshing if expired.
-   * Handles provider-specific token refresh logic.
+   * Uses TokenManager for encrypted storage and automatic refresh.
+   * Falls back to props storage for backward compatibility.
    */
   private async ensureValidToken(): Promise<string> {
-    if (!this.props?.accessToken) {
+    if (!this.props?.id) {
       throw new Error('Not authenticated. Please reconnect your account.');
     }
 
     const provider = (this.props.identityProvider || getProviderName(this.env)) as 'google' | 'microsoft' | 'github';
+
+    // Try TokenManager first (encrypted storage with auto-refresh)
+    try {
+      const tokenManager = createTokenManager(this.env);
+      const tokenData = await tokenManager.get({
+        userId: this.props.id,
+        provider,
+      });
+
+      // Sync token back to props for DO storage (backward compatibility)
+      if (tokenData.accessToken !== this.props.accessToken) {
+        this.props = {
+          ...this.props,
+          accessToken: tokenData.accessToken,
+          refreshToken: tokenData.refreshToken ?? this.props.refreshToken,
+          tokenExpiresAt: tokenData.expiresAt,
+        };
+        await this.ctx.storage.put('props', this.props);
+        console.log('TokenManager: Synced refreshed token to props');
+      }
+
+      return tokenData.accessToken;
+    } catch (error) {
+      // Handle TokenManager-specific errors
+      if (error instanceof TokenNotFoundError) {
+        console.log('TokenManager: Token not found, falling back to props');
+        // Fall through to legacy props-based flow
+      } else if (error instanceof TokenExpiredError) {
+        console.error('TokenManager: Token expired and refresh failed');
+        throw new Error('Session expired. Please reconnect your account.');
+      } else {
+        console.error('TokenManager: Unexpected error:', error);
+        // Fall through to legacy props-based flow
+      }
+    }
+
+    // ===== LEGACY FALLBACK: Use props-based token refresh =====
+    // This handles tokens stored before TokenManager was integrated
+
+    if (!this.props?.accessToken) {
+      throw new Error('Not authenticated. Please reconnect your account.');
+    }
 
     // GitHub tokens don't expire - always return current token
     if (!supportsTokenRefresh(provider)) {
@@ -319,7 +363,7 @@ export class MyMCP extends McpAgent<Env, Record<string, never>, Props> {
       throw new Error('Session expired. Please reconnect your account.');
     }
 
-    console.log(`Token expired, refreshing (provider: ${provider})...`);
+    console.log(`Legacy refresh: Token expired, refreshing (provider: ${provider})...`);
 
     let newTokens;
     switch (provider) {
@@ -354,7 +398,23 @@ export class MyMCP extends McpAgent<Env, Record<string, never>, Props> {
     };
     await this.ctx.storage.put('props', this.props);
 
-    console.log('Token refreshed successfully');
+    // Store in TokenManager for future requests (migration path)
+    try {
+      const tokenManager = createTokenManager(this.env);
+      await tokenManager.store({
+        userId: this.props.id,
+        provider,
+        accessToken: newTokens.accessToken,
+        refreshToken: newTokens.refreshToken ?? this.props.refreshToken,
+        expiresAt: newTokens.expiresAt,
+        scopes: [], // Scopes not tracked in legacy flow
+      });
+      console.log('Legacy refresh: Migrated token to TokenManager');
+    } catch (storeError) {
+      console.error('Legacy refresh: Failed to store in TokenManager:', storeError);
+    }
+
+    console.log('Token refreshed successfully (legacy flow)');
     return this.props.accessToken;
   }
 

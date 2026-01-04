@@ -10,6 +10,10 @@ export interface Env {
   // KV for OAuth state
   OAUTH_KV: KVNamespace;
 
+  // KV for encrypted token storage (@jezweb/oauth-token-manager)
+  TOKEN_KV: KVNamespace;
+  TOKEN_ENCRYPTION_KEY: string;
+
   // D1 for auth + conversation memory (required for better-auth)
   DB: D1Database;
 

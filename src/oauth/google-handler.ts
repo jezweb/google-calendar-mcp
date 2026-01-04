@@ -30,6 +30,7 @@ import {
 import { createAdminSession } from '../admin/session';
 import { renderHomepage, formatToolName } from '@jezweb/mcp-ui';
 import { getToolsMetadata } from '../tools';
+import { createTokenManager } from '../lib/token-manager';
 
 // ===== CUSTOMIZE: Google OAuth scopes for your API =====
 // Google Calendar MCP Server - full calendar access
@@ -331,6 +332,24 @@ app.get('/callback', async (c) => {
     console.log(`OAuth: Refresh token obtained for ${email}`);
   } else {
     console.warn(`OAuth: No refresh token received for ${email}`);
+  }
+
+  // Store token via TokenManager for encrypted persistence
+  // This is the source of truth for API access - handles automatic refresh
+  try {
+    const tokenManager = createTokenManager(c.env);
+    await tokenManager.store({
+      userId: id,
+      provider: 'google',
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      expiresAt: tokens.expiresAt,
+      scopes: GOOGLE_SCOPES.split(' '),
+    });
+    console.log(`TokenManager: Stored encrypted token for ${email}`);
+  } catch (error) {
+    // Log but don't fail OAuth - fall back to props storage
+    console.error('TokenManager: Failed to store token:', error);
   }
 
   // Complete authorization and return token to MCP client

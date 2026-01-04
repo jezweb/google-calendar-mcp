@@ -14,6 +14,7 @@
     "@cloudflare/workers-oauth-provider": "^0.0.7",
     "@jezweb/mcp-integrations": "file:../../mcp-integrations",
     "@jezweb/mcp-ui": "file:../../mcp-ui",
+    "@jezweb/oauth-token-manager": "^0.1.0",
     "@modelcontextprotocol/sdk": "^1.11.0",
     "agents": "^0.0.95",
     "better-auth": "^1.4.10",

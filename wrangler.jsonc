@@ -22,6 +22,10 @@
     {
       "binding": "OAUTH_KV",
       "id": "51b450aa5c5146cd9d6b6a6be5a5ad07"
+    },
+    {
+      "binding": "TOKEN_KV",
+      "id": "947d7ec9c3634ffaab0d2083b1982ca7"
     }
   ],
 
@@ -79,6 +83,9 @@
   }
 
   // Secrets (set via `wrangler secret put`):
+  //
+  // Token encryption (required for @jezweb/oauth-token-manager):
+  // - TOKEN_ENCRYPTION_KEY (generate with: openssl rand -base64 32)
   //
   // better-auth (required):
   // - BETTER_AUTH_SECRET (generate with: openssl rand -base64 32)
