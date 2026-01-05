@@ -1499,6 +1499,31 @@ export function getAdminDashboard(session: AdminUser, serverInfo: ServerInfo, op
           </ul>
         </div>
 
+        <!-- Connected Accounts - full width -->
+        <div class="card">
+          <h2>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/></svg>
+            Connected Accounts
+            <span class="item-count" id="connected-accounts-count"></span>
+          </h2>
+          <p style="color: var(--muted-foreground); font-size: 0.85rem; margin-bottom: 1rem;">
+            OAuth connections for Google, Microsoft, and GitHub. These enable API access for calendar, email, and other integrations.
+          </p>
+          <ul class="token-list" id="connected-accounts-list">
+            <li class="empty">Loading...</li>
+          </ul>
+          <div style="margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--border);">
+            <p style="color: var(--muted-foreground); font-size: 0.85rem; margin-bottom: 0.5rem;">
+              <strong>How to connect accounts:</strong>
+            </p>
+            <ul style="color: var(--muted-foreground); font-size: 0.85rem; padding-left: 1.5rem; margin: 0;">
+              <li>Use your MCP client (Claude.ai, Claude Desktop) to initiate OAuth</li>
+              <li>Sign in with the Google account you want to connect</li>
+              <li>To switch accounts, disconnect above and re-authenticate</li>
+            </ul>
+          </div>
+        </div>
+
         <!-- User Management - full width -->
         <div class="card">
           <h2>
@@ -1738,6 +1763,7 @@ export function getAdminDashboard(session: AdminUser, serverInfo: ServerInfo, op
       loadResources();
       loadPrompts();
       loadApiKeys();
+      loadConnectedAccounts();
       loadUsers();
 
       // Event delegation for filter tabs (prevents XSS from category names)
@@ -2264,6 +2290,79 @@ export function getAdminDashboard(session: AdminUser, serverInfo: ServerInfo, op
     function closeApiKeyModal() {
       document.getElementById('api-key-modal').classList.remove('show');
     }
+
+    // ===== Connected Accounts Management =====
+    // Note: All dynamic values sanitized via escapeHtml() to prevent XSS
+
+    async function loadConnectedAccounts() {
+      try {
+        const res = await fetch('/api/admin/connected-accounts');
+        const data = await res.json();
+        const list = document.getElementById('connected-accounts-list');
+        const countEl = document.getElementById('connected-accounts-count');
+
+        if (data.accounts?.length) {
+          countEl.textContent = '(' + data.accounts.length + ')';
+          list.innerHTML = data.accounts.map(acc => {
+            const alias = acc.alias !== 'default' ? ' (' + escapeHtml(acc.alias) + ')' : '';
+            const displayName = acc.displayName ? escapeHtml(acc.displayName) : '';
+            const statusIcon = acc.isExpired ? '⚠️' : '✅';
+            const statusText = acc.isExpired ? 'Expired' : 'Active';
+            const statusClass = acc.isExpired ? 'color: var(--destructive)' : 'color: var(--success)';
+            const scopes = acc.scopes?.slice(0, 2).join(', ') + (acc.scopes?.length > 2 ? ' (+' + (acc.scopes.length - 2) + ')' : '');
+
+            return \`
+              <li class="token-item">
+                <div class="token-info">
+                  <h3>\${escapeHtml(acc.provider)}\${alias}</h3>
+                  <code>\${displayName}</code>
+                  <small>
+                    <span style="\${statusClass}">\${statusIcon} \${statusText}</span>
+                    · Connected \${new Date(acc.connectedAt).toLocaleDateString()}
+                    \${acc.expiresAt ? ' · Expires ' + new Date(acc.expiresAt).toLocaleDateString() : ''}
+                    \${scopes ? '<br>Scopes: ' + escapeHtml(scopes) : ''}
+                  </small>
+                </div>
+                <button class="danger small disconnect-account-btn"
+                        data-provider="\${escapeHtml(acc.provider)}"
+                        data-alias="\${escapeHtml(acc.alias)}">Disconnect</button>
+              </li>
+            \`;
+          }).join('');
+        } else {
+          countEl.textContent = '(0)';
+          list.innerHTML = '<li class="empty">No connected accounts. Connect via OAuth flow.</li>';
+        }
+      } catch (e) {
+        document.getElementById('connected-accounts-list').innerHTML = '<li class="empty">Error loading accounts</li>';
+        document.getElementById('connected-accounts-count').textContent = '';
+      }
+    }
+
+    async function disconnectAccount(provider, alias) {
+      const aliasDisplay = alias !== 'default' ? ' (' + alias + ')' : '';
+      if (!confirm('Disconnect ' + provider + aliasDisplay + '? You will need to re-authenticate to use this account.')) return;
+
+      try {
+        const res = await fetch('/api/admin/connected-accounts/' + encodeURIComponent(provider) + '/' + encodeURIComponent(alias), {
+          method: 'DELETE',
+        });
+        if (!res.ok) throw new Error('Failed to disconnect account');
+        loadConnectedAccounts();
+      } catch (e) {
+        alert('Error disconnecting account: ' + e.message);
+      }
+    }
+
+    // Event delegation for disconnect buttons
+    document.addEventListener('click', function(e) {
+      const btn = e.target.closest('.disconnect-account-btn');
+      if (btn) {
+        const provider = btn.dataset.provider;
+        const alias = btn.dataset.alias || 'default';
+        disconnectAccount(provider, alias);
+      }
+    });
 
     async function logout() {
       await fetch('/api/admin/logout', { method: 'POST' });

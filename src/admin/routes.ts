@@ -34,6 +34,7 @@ import { Hono } from 'hono';
 import type { Env } from '../types';
 import { requireAdmin, isAdmin, getSession, type AdminUser } from './middleware';
 import { createAuth } from '../lib/auth';
+import { createTokenManager } from '../lib/token-manager';
 import { getAdminDashboard } from './ui';
 import {
   loadChatSession,
@@ -675,6 +676,72 @@ app.delete('/api/admin/api-keys/:id', requireAdmin, async (c) => {
   } catch (error) {
     console.error('Error deleting API key:', error);
     return c.json({ error: 'Failed to delete API key' }, 500);
+  }
+});
+
+// ===== CONNECTED ACCOUNTS (OAuth Token Manager) =====
+
+/**
+ * GET /api/admin/connected-accounts - List current user's connected OAuth accounts
+ *
+ * Returns all provider connections (Google, Microsoft, GitHub) with aliases,
+ * display names, scopes, and expiry status.
+ */
+app.get('/api/admin/connected-accounts', requireAdmin, async (c) => {
+  const auth = createAuth(c.env);
+
+  try {
+    // Get current user's session
+    const session = await auth.api.getSession({ headers: c.req.raw.headers });
+    if (!session?.user?.email) {
+      return c.json({ error: 'No valid session' }, 401);
+    }
+
+    // Get connected accounts from TokenManager
+    const tokens = createTokenManager(c.env);
+    const accounts = await tokens.list({ userId: session.user.email });
+
+    // Format for display
+    const formatted = accounts.map(acc => ({
+      provider: acc.provider,
+      alias: acc.alias,
+      displayName: acc.displayName,
+      scopes: acc.scopes,
+      connectedAt: acc.connectedAt,
+      expiresAt: acc.expiresAt,
+      isExpired: acc.expiresAt ? acc.expiresAt < Date.now() : false,
+    }));
+
+    return c.json({ accounts: formatted });
+  } catch (error) {
+    console.error('Error listing connected accounts:', error);
+    return c.json({ error: 'Failed to list connected accounts' }, 500);
+  }
+});
+
+/**
+ * DELETE /api/admin/connected-accounts/:provider/:alias - Disconnect an OAuth account
+ */
+app.delete('/api/admin/connected-accounts/:provider/:alias', requireAdmin, async (c) => {
+  const provider = c.req.param('provider');
+  const alias = c.req.param('alias') || 'default';
+  const auth = createAuth(c.env);
+
+  try {
+    // Get current user's session
+    const session = await auth.api.getSession({ headers: c.req.raw.headers });
+    if (!session?.user?.email) {
+      return c.json({ error: 'No valid session' }, 401);
+    }
+
+    // Revoke the token
+    const tokens = createTokenManager(c.env);
+    await tokens.revoke({ userId: session.user.email, provider, alias });
+
+    return c.json({ success: true, provider, alias });
+  } catch (error) {
+    console.error('Error disconnecting account:', error);
+    return c.json({ error: 'Failed to disconnect account' }, 500);
   }
 });
 
