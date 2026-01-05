@@ -7,6 +7,8 @@
 import { z } from 'zod';
 import type { ToolDefinition } from './types';
 import { listConversations } from '../lib/memory';
+import { createTokenManager } from '../lib/token-manager';
+import type { Env } from '../types';
 
 /**
  * Get authenticated user's Google account information
@@ -124,9 +126,89 @@ export const listMyConversationsTool: ToolDefinition<{
 };
 
 /**
+ * List all connected accounts for the authenticated user
+ *
+ * Shows all OAuth connections (Google, Microsoft, GitHub) with their aliases,
+ * display names, scopes, and expiry status. Useful for multi-account management.
+ */
+export const listConnectedAccountsTool: ToolDefinition<Record<string, never>> = {
+  name: 'list_connected_accounts',
+  description: 'List all OAuth accounts connected to your profile (Google, Microsoft, GitHub). Shows aliases, email addresses, scopes, and expiry status for each connection.',
+  schema: {},
+  handler: async (_args, context) => {
+    try {
+      if (!context?.props?.email) {
+        return {
+          content: [{ type: 'text', text: 'Not authenticated. Please connect your account first.' }],
+          isError: true,
+        };
+      }
+
+      // Need TOKEN_KV and TOKEN_ENCRYPTION_KEY from env
+      const env = context.env as Env | undefined;
+      if (!env?.TOKEN_KV || !env?.TOKEN_ENCRYPTION_KEY) {
+        return {
+          content: [{ type: 'text', text: 'Token storage not configured on this server.' }],
+          isError: true,
+        };
+      }
+
+      const tokens = createTokenManager(env);
+      const userId = context.props.email; // Use email as userId
+      const accounts = await tokens.list({ userId });
+
+      if (accounts.length === 0) {
+        return {
+          content: [{
+            type: 'text',
+            text: '**No Connected Accounts**\n\nYou haven\'t connected any OAuth accounts yet. Use the authentication flow to connect Google, Microsoft, or GitHub.',
+          }],
+        };
+      }
+
+      // Format accounts nicely
+      const formatted = accounts.map(acc => {
+        const status = acc.expiresAt
+          ? (acc.expiresAt > Date.now() ? '✅ Active' : '⚠️ Expired')
+          : '✅ Active (no expiry)';
+
+        const alias = acc.alias !== 'default' ? ` (${acc.alias})` : '';
+        const displayName = acc.displayName ? ` - ${acc.displayName}` : '';
+        const scopes = acc.scopes.length > 0
+          ? `\n  Scopes: ${acc.scopes.slice(0, 3).join(', ')}${acc.scopes.length > 3 ? ` (+${acc.scopes.length - 3} more)` : ''}`
+          : '';
+        const connected = `\n  Connected: ${new Date(acc.connectedAt).toLocaleDateString()}`;
+
+        return `- **${acc.provider}${alias}**${displayName}\n  Status: ${status}${scopes}${connected}`;
+      }).join('\n\n');
+
+      return {
+        content: [{
+          type: 'text',
+          text: `**Connected Accounts** (${accounts.length})\n\n${formatted}`,
+        }],
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      return {
+        content: [{ type: 'text', text: `Error listing accounts: ${message}` }],
+        isError: true,
+      };
+    }
+  },
+  metadata: {
+    category: 'query',
+    tags: ['oauth', 'accounts', 'user', 'multi-account'],
+    alwaysVisible: true, // Users should always see this
+    requiresAuth: 'google', // Must be authenticated
+  },
+};
+
+/**
  * All user tools
  */
 export const userTools: ToolDefinition[] = [
   getUserInfoTool,
   listMyConversationsTool,
+  listConnectedAccountsTool,
 ];
